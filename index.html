@@ -12,12 +12,12 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
       :root{
-        --bg:#0a0d13;
-        --bg-2:#0e1219;
-        --surface:#12161f;
-        --surface-2:#161c28;
-        --border:#212a3a;
-        --border-soft:#1a2231;
+        --bg:#070b14;
+        --bg-2:rgba(13,18,28,.72);
+        --surface:rgba(17,22,33,.78);
+        --surface-2:rgba(24,31,46,.85);
+        --border:#28344c;
+        --border-soft:#1e2a40;
         --text:#e9edf5;
         --muted:#97a1b5;
         --faint:#6b768c;
@@ -35,6 +35,17 @@
         font-size:16px;line-height:1.6;
         -webkit-font-smoothing:antialiased;
       }
+      /* ---------- Nền 3D: DNA helix + mạng tế bào (canvas cố định sau nội dung) ---------- */
+      #bg3d{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+      .bg-veil{
+        position:fixed;inset:0;z-index:0;pointer-events:none;
+        background:
+          radial-gradient(ellipse 92% 72% at 50% 38%, rgba(7,11,20,.10), rgba(7,11,20,.52) 80%),
+          linear-gradient(rgba(7,11,20,.28), transparent 26%, transparent 72%, rgba(7,11,20,.42));
+      }
+      main,footer{position:relative;z-index:1}
+      .card,.post,.slot,.join,.cover-card,.chart-card{box-shadow:0 18px 44px rgba(0,0,0,.28)}
+      .hero h1,.hero p.lede,.sec-head h2,.sec-head p{text-shadow:0 2px 22px rgba(0,0,0,.55)}
       .mono{font-family:"JetBrains Mono",ui-monospace,monospace}
       a{color:var(--accent-ink)}
       img{max-width:100%;display:block}
@@ -44,7 +55,7 @@
       /* ---------- Nav ---------- */
       header.nav{
         position:sticky;top:0;z-index:50;
-        background:rgba(10,13,19,.88);backdrop-filter:blur(10px);
+        background:rgba(7,11,20,.78);backdrop-filter:blur(12px);
         border-bottom:1px solid var(--border-soft);
       }
       .nav-in{display:flex;align-items:center;gap:18px;height:60px}
@@ -89,7 +100,12 @@
         font-size:clamp(30px,4.6vw,46px);line-height:1.14;font-weight:800;
         letter-spacing:-.01em;margin:0 0 16px;
       }
-      .hero h1 .hl{color:var(--accent)}
+      .hero h1 .hl{
+        color:var(--accent);
+        background:linear-gradient(92deg,#6ea8ff,#a770ff);
+        -webkit-background-clip:text;background-clip:text;
+        -webkit-text-fill-color:transparent;
+      }
       .hero p.lede{color:var(--muted);font-size:17px;margin:0 0 26px;max-width:34em}
       .hero-cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
       .hero-note{color:var(--faint);font-size:13.5px;margin-top:14px}
@@ -249,6 +265,8 @@
     </style>
   </head>
   <body>
+    <canvas id="bg3d" aria-hidden="true"></canvas>
+    <div class="bg-veil" aria-hidden="true"></div>
     <header class="nav">
       <div class="wrap nav-in">
         <a class="brand" href="#top">
@@ -1212,6 +1230,289 @@
 
       /* ---------- Ngôn ngữ ban đầu (?lang=en mở thẳng bản tiếng Anh) ---------- */
       if (LANG === "en") applyLang("en");
+    </script>
+    <script>
+      /* ---------- Nền 3D: kết hợp mẫu 1 (DNA Helix) + mẫu 2 (Mạng tế bào) ----------
+         Một canvas cố định sau toàn bộ nội dung: chuỗi xoắn kép xanh–tím chạy
+         chéo qua nửa trên màn hình, quả cầu tế bào cyan ở góc dưới phải, bụi
+         sáng trôi phía sau. Cả hai nghiêng theo chuột và xoay nhẹ theo cuộn
+         trang. Lớp .bg-veil phủ trên canvas để chữ luôn đọc rõ; thẻ nội dung
+         hơi trong mờ cho ánh sáng xuyên qua. Tự dừng khi chuyển tab, vẽ một
+         khung tĩnh nếu người dùng bật giảm chuyển động, giảm số điểm trên
+         màn hình nhỏ để đỡ tốn pin. */
+      (function () {
+        "use strict";
+        var canvas = document.getElementById("bg3d");
+        if (!canvas || !canvas.getContext) return;
+        var ctx = canvas.getContext("2d");
+        var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var W = 0, H = 0, small = false, dim = 1;
+        var mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+        var scrollSm = 0;
+        var raf = 0, running = false, t0 = 0;
+
+        /* Sprite phát sáng vẽ sẵn (rẻ hơn shadowBlur rất nhiều) */
+        function glowSprite(r, g, b) {
+          var c = document.createElement("canvas");
+          c.width = c.height = 64;
+          var g2 = c.getContext("2d");
+          var grad = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+          grad.addColorStop(0, "rgba(255,255,255,1)");
+          grad.addColorStop(0.22, "rgba(" + r + "," + g + "," + b + ",.95)");
+          grad.addColorStop(0.55, "rgba(" + r + "," + g + "," + b + ",.28)");
+          grad.addColorStop(1, "rgba(" + r + "," + g + "," + b + ",0)");
+          g2.fillStyle = grad;
+          g2.fillRect(0, 0, 64, 64);
+          return c;
+        }
+        var SPR = {
+          blue: glowSprite(75, 160, 255),    /* #4ba0ff — sợi DNA 1 */
+          violet: glowSprite(167, 112, 255), /* #a770ff — sợi DNA 2 */
+          cyan: glowSprite(56, 225, 255)     /* tế bào */
+        };
+        function node(spr, x, y, r, alpha) {
+          if (alpha <= 0.01 || r <= 0) return;
+          var s = r * 7;
+          ctx.globalAlpha = Math.min(1, alpha) * dim;
+          ctx.drawImage(spr, x - s / 2, y - s / 2, s, s);
+          ctx.globalAlpha = 1;
+        }
+        function line(x1, y1, x2, y2, style, width) {
+          ctx.strokeStyle = style;
+          ctx.lineWidth = width || 1;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+
+        /* ----- Quả cầu tế bào: điểm fibonacci + cạnh nối điểm gần nhau ----- */
+        var cellPts = [], cellEdges = [], dust = [];
+        function buildScene() {
+          var n = small ? 92 : 132;
+          cellPts = [];
+          var golden = Math.PI * (3 - Math.sqrt(5));
+          for (var i = 0; i < n; i++) {
+            var y = 1 - (i / (n - 1)) * 2;
+            var rad = Math.sqrt(Math.max(0, 1 - y * y));
+            var th = golden * i;
+            cellPts.push({
+              x: Math.cos(th) * rad, y: y, z: Math.sin(th) * rad,
+              ph: (i * 0.618) % (Math.PI * 2)
+            });
+          }
+          cellEdges = [];
+          for (var a = 0; a < n; a++) {
+            for (var b = a + 1; b < n; b++) {
+              var p = cellPts[a], q = cellPts[b];
+              if (p.x * q.x + p.y * q.y + p.z * q.z > 0.905) cellEdges.push([a, b]);
+            }
+          }
+          dust = [];
+          var dn = small ? 46 : 84;
+          for (var d = 0; d < dn; d++) {
+            dust.push({
+              x: Math.random(), y: Math.random(),
+              r: 0.6 + Math.random() * 1.7,
+              sp: 0.004 + Math.random() * 0.012,
+              ph: Math.random() * Math.PI * 2,
+              spr: d % 3 === 0 ? SPR.violet : (d % 3 === 1 ? SPR.blue : SPR.cyan)
+            });
+          }
+        }
+
+        function resize() {
+          var wasSmall = small;
+          W = window.innerWidth;
+          H = window.innerHeight;
+          small = W < 640;
+          dim = small ? 0.8 : 1;
+          var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          canvas.width = Math.round(W * dpr);
+          canvas.height = Math.round(H * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          if (wasSmall !== small || !cellPts.length) buildScene();
+          if (reduced) draw(2.4);
+        }
+
+        function drawDust(t) {
+          for (var i = 0; i < dust.length; i++) {
+            var p = dust[i];
+            var y = ((p.y - t * p.sp) % 1 + 1) % 1;
+            var x = p.x + Math.sin(t * 0.25 + p.ph) * 0.008;
+            var tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.9 + p.ph));
+            node(p.spr, x * W, y * H, p.r, 0.34 * tw);
+          }
+        }
+
+        /* ----- Mẫu 1: DNA helix 3D chạy chéo ----- */
+        function drawHelix(t) {
+          var cx = W * (small ? 0.5 : 0.4) + mouse.x * 18;
+          var cy = H * (small ? 0.3 : 0.42) + mouse.y * 14 - Math.min(scrollSm, 1100) * 0.045;
+          var L = Math.hypot(W, H) * 1.08;
+          var R = Math.max(52, Math.min(Math.min(W, H) * 0.155, 128));
+          var tilt = (small ? -0.6 : -0.38) + mouse.x * 0.045;
+          var cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+          var pairs = small ? 46 : 66;
+          var turns = small ? 3.1 : 4.2;
+          var phase0 = t * 0.55 + scrollSm * 0.0016;
+          /* hào quang môi trường sau chuỗi */
+          node(SPR.violet, cx, cy, R * 2.6, 0.1);
+          node(SPR.blue, cx - L * 0.28 * cosT, cy - L * 0.28 * sinT, R * 2.1, 0.08);
+
+          var A = [], B = [], i, u, ph, x, y1, z1;
+          function project(x, y, z) {
+            var sx = cx + x * cosT - y * sinT;
+            var sy = cy + x * sinT + y * cosT;
+            var s = 820 / (820 - z);
+            return {
+              x: cx + (sx - cx) * s,
+              y: cy + (sy - cy) * s,
+              d: (z / R + 1) / 2, /* 0 = xa, 1 = gần */
+              s: s
+            };
+          }
+          for (i = 0; i < pairs; i++) {
+            u = (i / (pairs - 1)) * 2 - 1;
+            ph = phase0 + u * turns * Math.PI;
+            x = u * L / 2;
+            y1 = R * Math.cos(ph);
+            z1 = R * Math.sin(ph);
+            var fade = Math.abs(u) > 0.8 ? 1 - (Math.abs(u) - 0.8) / 0.2 * 0.88 : 1;
+            var pa = project(x, y1, z1), pb = project(x, -y1, -z1);
+            pa.fade = pb.fade = fade;
+            A.push(pa);
+            B.push(pb);
+          }
+          /* bậc thang nối hai sợi */
+          for (i = 0; i < pairs; i += 2) {
+            var ad = (A[i].d + B[i].d) / 2;
+            line(A[i].x, A[i].y, B[i].x, B[i].y,
+              "rgba(140,150,255," + ((0.05 + 0.17 * ad) * A[i].fade * dim).toFixed(3) + ")");
+          }
+          /* đường dọc hai sợi */
+          for (i = 1; i < pairs; i++) {
+            line(A[i - 1].x, A[i - 1].y, A[i].x, A[i].y,
+              "rgba(75,160,255," + ((0.1 + 0.3 * A[i].d) * A[i].fade * dim).toFixed(3) + ")", 1.2);
+            line(B[i - 1].x, B[i - 1].y, B[i].x, B[i].y,
+              "rgba(167,112,255," + ((0.1 + 0.3 * B[i].d) * B[i].fade * dim).toFixed(3) + ")", 1.2);
+          }
+          /* nút: xa vẽ trước, gần vẽ sau để có chiều sâu */
+          var nodes = [];
+          for (i = 0; i < pairs; i++) {
+            nodes.push({ p: A[i], spr: SPR.blue });
+            nodes.push({ p: B[i], spr: SPR.violet });
+          }
+          nodes.sort(function (m, n) { return m.p.d - n.p.d; });
+          for (i = 0; i < nodes.length; i++) {
+            var nd = nodes[i];
+            var r = 3.3 * nd.p.s * (0.5 + 0.7 * nd.p.d);
+            node(nd.spr, nd.p.x, nd.p.y, r, (0.22 + 0.78 * nd.p.d) * nd.p.fade * 0.92);
+          }
+        }
+
+        /* ----- Mẫu 2: quả cầu mạng tế bào ----- */
+        function drawCells(t) {
+          var cx = W * (small ? 0.82 : 0.85) - mouse.x * 24;
+          var cy = H * (small ? 0.82 : 0.76) - mouse.y * 18 - Math.min(scrollSm, 900) * 0.03;
+          var Rs = Math.max(118, Math.min(Math.min(W, H) * 0.36, 302));
+          var rotY = t * 0.16 + scrollSm * 0.0009 + mouse.x * 0.55;
+          var rotX = 0.42 + mouse.y * 0.38 + Math.sin(t * 0.1) * 0.05;
+          var cY = Math.cos(rotY), sY = Math.sin(rotY);
+          var cX = Math.cos(rotX), sX = Math.sin(rotX);
+
+          node(SPR.cyan, cx, cy, Rs * 0.95, 0.1 + 0.03 * Math.sin(t * 1.4));
+
+          var proj = [], i, p;
+          for (i = 0; i < cellPts.length; i++) {
+            p = cellPts[i];
+            var x1 = p.x * cY + p.z * sY;
+            var z1 = -p.x * sY + p.z * cY;
+            var y2 = p.y * cX - z1 * sX;
+            var z2 = p.y * sX + z1 * cX;
+            var s = 3.4 / (3.4 - z2);
+            proj.push({
+              x: cx + x1 * Rs * s,
+              y: cy + y2 * Rs * s,
+              d: (z2 + 1) / 2,
+              s: s, ph: p.ph
+            });
+          }
+          for (i = 0; i < cellEdges.length; i++) {
+            var ea = proj[cellEdges[i][0]], eb = proj[cellEdges[i][1]];
+            var ad = (ea.d + eb.d) / 2;
+            line(ea.x, ea.y, eb.x, eb.y,
+              "rgba(80,180,255," + ((0.03 + 0.15 * ad) * dim).toFixed(3) + ")");
+          }
+          /* vòng quỹ đạo quanh tế bào + hạt chạy trên vòng */
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(-0.35 + mouse.x * 0.06);
+          ctx.strokeStyle = "rgba(56,225,255," + (0.15 * dim).toFixed(3) + ")";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, Rs * 1.2, Rs * 0.36, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          for (i = 0; i < 3; i++) {
+            var ang = t * 0.5 + i * (Math.PI * 2 / 3);
+            var ox = Math.cos(ang) * Rs * 1.2;
+            var oy = Math.sin(ang) * Rs * 0.36;
+            var front = Math.sin(ang) > 0;
+            node(i === 1 ? SPR.violet : SPR.cyan, ox, oy, front ? 3 : 1.8, front ? 0.85 : 0.35);
+          }
+          ctx.restore();
+
+          var order = proj.slice().sort(function (m, n) { return m.d - n.d; });
+          for (i = 0; i < order.length; i++) {
+            p = order[i];
+            var pulse = 1 + 0.28 * Math.sin(t * 2 + p.ph);
+            node(SPR.cyan, p.x, p.y, 2.1 * p.s * pulse * (0.55 + 0.6 * p.d),
+              (0.16 + 0.74 * p.d) * 0.9);
+          }
+          /* nhân tế bào */
+          node(SPR.blue, cx, cy, 7 + 1.6 * Math.sin(t * 1.4), 0.55);
+        }
+
+        function draw(t) {
+          ctx.clearRect(0, 0, W, H);
+          drawDust(t);
+          drawHelix(t);
+          drawCells(t);
+        }
+
+        function frame(now) {
+          if (!running) return;
+          if (!t0) t0 = now;
+          var t = (now - t0) / 1000;
+          mouse.x += (mouse.tx - mouse.x) * 0.045;
+          mouse.y += (mouse.ty - mouse.y) * 0.045;
+          scrollSm += ((window.scrollY || 0) - scrollSm) * 0.06;
+          draw(t);
+          raf = requestAnimationFrame(frame);
+        }
+        function start() {
+          if (running || reduced) return;
+          running = true;
+          raf = requestAnimationFrame(frame);
+        }
+        function stop() {
+          running = false;
+          if (raf) cancelAnimationFrame(raf);
+          raf = 0;
+        }
+
+        window.addEventListener("resize", resize);
+        window.addEventListener("pointermove", function (e) {
+          mouse.tx = (e.clientX / Math.max(W, 1)) * 2 - 1;
+          mouse.ty = (e.clientY / Math.max(H, 1)) * 2 - 1;
+        }, { passive: true });
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) stop(); else start();
+        });
+
+        resize();
+        start();
+      })();
     </script>
   
 <div id="mgl-intro" aria-label="MARGINLA intro">
